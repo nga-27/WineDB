@@ -68,3 +68,13 @@ def create_region(region: CreateRegionRequest) -> str:
         logger.error(f"Error creating region entry: {exc}")
         raise HTTPException(status_code=500, detail="An error occurred while creating the region entry.")
     return region_obj.region_id
+
+
+@ROUTER.delete("/{region_id}", status_code=204)
+def delete_region(region_id: str) -> None:
+    with Session(get_db_interface().engine) as session:
+        region = session.get(Region, region_id)
+        if region is None:
+            raise HTTPException(status_code=404, detail="Region not found")
+        session.delete(region)
+        session.commit()

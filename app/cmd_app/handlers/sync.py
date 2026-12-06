@@ -25,6 +25,7 @@ from app.db.database import (
     Keywords,
 )
 from app.spreadsheet.generator import TAB_MAP
+from app.spreadsheet.tabs.charts import add_wines_by_country_chart
 from app.db.database import SETTINGS_FILE_PATH
 
 # pylint: disable=too-many-locals,too-many-branches,too-many-statements,broad-exception-caught
@@ -57,6 +58,7 @@ def sync_handler(ui_manager: TerminalUILite) -> bool:
     wines_data: List[dict] = response.json()
     logger.info("Retrieved %d wine records from API.", len(wines_data))
     logger.info("Wines: %s", wines_data)
+
     response = requests.get("http://localhost:8282/grape_varieties", timeout=10)
     if response.status_code != 200:
         logger.error(
@@ -70,6 +72,7 @@ def sync_handler(ui_manager: TerminalUILite) -> bool:
     logger.info("Retrieved %d grape variety records from API.", len(grapes_data))
     logger.info("Grapes: %s", grapes_data)
     grapes = [GrapeVariety.model_validate(g) for g in grapes_data]
+
     response = requests.get("http://localhost:8282/regions", timeout=10)
     if response.status_code != 200:
         logger.error(
@@ -83,6 +86,21 @@ def sync_handler(ui_manager: TerminalUILite) -> bool:
     logger.info("Retrieved %d region records from API.", len(regions_data))
     logger.info("Regions: %s", regions_data)
     regions = [Region.model_validate(r) for r in regions_data]
+
+    response = requests.get("http://localhost:8282/countries", timeout=10)
+    if response.status_code != 200:
+        logger.error(
+            "Failed to retrieve countries from API. Status code: %s, Response: %s",
+            response.status_code, response.text)
+        ui_manager.add_text_content(
+            "\033[31mError retrieving countries from database. See logs for details.\033[39m")
+        time.sleep(2)
+        return False
+    countries_data: List[dict] = response.json()
+    logger.info("Retrieved %d country records from API.", len(countries_data))
+    logger.info("Countries: %s", countries_data)
+    countries = [Country.model_validate(c) for c in countries_data]
+
     response = requests.get("http://localhost:8282/locations", timeout=10)
     if response.status_code != 200:
         logger.error(
@@ -141,6 +159,8 @@ def sync_handler(ui_manager: TerminalUILite) -> bool:
                 tab_data = tab_generator(wines, grapes)
             elif tab_name == "Regions":
                 tab_data = tab_generator(wines, regions)
+            elif tab_name == "Regions of Countries":
+                tab_data = tab_generator(countries, regions)
             elif tab_name == "Locations":
                 tab_data = tab_generator(wines, locations)
             else:
@@ -173,15 +193,22 @@ def sync_handler(ui_manager: TerminalUILite) -> bool:
 
             for row_idx in range(2, sheet.max_row + 1):  # Start from row 2 (after header)
                 name_cell = sheet.cell(row=row_idx, column=1)  # Assuming "Name" is first column
-                if name_cell.value and all(
+                is_country_header = (
+                    tab_name == "Regions of Countries" and name_cell.value
+                )
+                is_existing_header = name_cell.value and all(
                     sheet.cell(row=row_idx, column=col_idx + 1).value in [None, '']
                     for col_idx in range(2, len(columns))
-                ):
+                )
+                if is_country_header or is_existing_header:
                     # This is a header row (Name has value, others are empty)
                     name_cell.font = Font(bold=True)
                     second_cell = sheet.cell(row=row_idx, column=2)
-                    if second_cell.value:
+                    if tab_name != "Regions of Countries" and second_cell.value:
                         second_cell.font = Font(italic=True)
+
+            if tab_name == "Wines by Country":
+                add_wines_by_country_chart(sheet)
 
             # Adjust column widths based on max content length
             for col_idx, column in enumerate(columns, start=1):
